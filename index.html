@@ -1,0 +1,736 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>مطاردة الوحوش - عبدالله ورؤى وصبا</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; -webkit-user-select:none; user-select:none; touch-action:none; }
+  html,body { width:100%; height:100%; overflow:hidden; background:#5fa9d6; font-family:-apple-system,"Segoe UI",Tahoma,sans-serif; }
+  #game { display:block; width:100vw; height:100vh; }
+  .screen {
+    position:fixed; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center;
+    text-align:center; color:#fff; z-index:10;
+    background:linear-gradient(180deg,#7ec8e3 0%,#a8e063 60%,#56ab2f 100%);
+  }
+  .hidden { display:none !important; }
+  h1 { font-size:8vw; margin-bottom:2vh; text-shadow:0 4px 0 rgba(0,0,0,.25); }
+  h2 { font-size:5vw; margin-bottom:3vh; text-shadow:0 3px 0 rgba(0,0,0,.25); }
+  .chars { display:flex; gap:4vw; flex-wrap:wrap; justify-content:center; margin-bottom:4vh; }
+  .charBtn {
+    background:rgba(255,255,255,.85); border:none; border-radius:24px; padding:3vh 4vw; cursor:pointer;
+    box-shadow:0 8px 0 rgba(0,0,0,.2); transition:transform .1s;
+  }
+  .charBtn:active { transform:translateY(4px); box-shadow:0 4px 0 rgba(0,0,0,.2); }
+  .charBtn canvas { display:block; margin:0 auto 1vh; }
+  .charBtn span { color:#2c5e1a; font-size:4vw; font-weight:bold; }
+  .bigBtn {
+    background:#ff7b54; color:#fff; border:none; border-radius:50px; padding:2.4vh 9vw; font-size:5.5vw; font-weight:bold;
+    box-shadow:0 8px 0 #d85b36; cursor:pointer; margin-top:2vh;
+  }
+  .bigBtn:active { transform:translateY(4px); box-shadow:0 4px 0 #d85b36; }
+  #hud {
+    position:fixed; top:0; left:0; right:0; display:flex; justify-content:space-between; align-items:center;
+    padding:2.2vh 4vw; z-index:5; font-size:4.5vw; color:#fff; font-weight:bold; text-shadow:0 2px 3px rgba(0,0,0,.4);
+    pointer-events:none;
+  }
+  #hud .hearts { letter-spacing:2px; }
+  #joy {
+    position:fixed; bottom:5vh; right:6vw; width:34vw; height:34vw; max-width:220px; max-height:220px;
+    border-radius:50%; background:rgba(255,255,255,.18); border:3px solid rgba(255,255,255,.4); z-index:5;
+  }
+  #stick {
+    position:absolute; width:42%; height:42%; left:29%; top:29%; border-radius:50%;
+    background:rgba(255,255,255,.6); border:3px solid rgba(255,255,255,.8);
+  }
+  #attackBtn {
+    position:fixed; bottom:7vh; left:6vw; width:24vw; height:24vw; max-width:150px; max-height:150px;
+    border-radius:50%; background:rgba(255,123,84,.85); border:5px solid #fff; z-index:5;
+    color:#fff; font-size:9vw; display:flex; align-items:center; justify-content:center; box-shadow:0 6px 0 #c44;
+  }
+  #attackBtn:active { transform:translateY(4px); }
+  #msg {
+    position:fixed; top:14vh; left:0; right:0; text-align:center; font-size:7vw; font-weight:bold; color:#fff;
+    text-shadow:0 3px 0 rgba(0,0,0,.3); z-index:6; pointer-events:none; opacity:0; transition:opacity .3s;
+  }
+</style>
+</head>
+<body>
+
+<canvas id="game"></canvas>
+
+<!-- شاشة البداية / اختيار الشخصية -->
+<div id="startScreen" class="screen">
+  <h1>🌳 مطاردة الوحوش 🐲</h1>
+  <h2>اختر بطلك!</h2>
+  <div class="chars" id="charPick"></div>
+  <button class="bigBtn" id="startBtn">ابدأ اللعب ▶️</button>
+</div>
+
+<!-- شاشة النهاية -->
+<div id="overScreen" class="screen hidden">
+  <h1 id="overTitle">انتهت اللعبة!</h1>
+  <h2 id="overScore"></h2>
+  <button class="bigBtn" id="againBtn">العب مرة ثانية 🔄</button>
+</div>
+
+<!-- واجهة اللعب -->
+<div id="hud" class="hidden">
+  <div class="hearts" id="hearts">❤️❤️❤️</div>
+  <div id="scoreTxt">النقاط: 0</div>
+  <div id="levelTxt">المرحلة 1</div>
+</div>
+<div id="msg"></div>
+<div id="joy" class="hidden"><div id="stick"></div></div>
+<div id="attackBtn" class="hidden">⚔️</div>
+
+<script>
+const cv = document.getElementById('game');
+const ctx = cv.getContext('2d');
+let W, H, DPR;
+function resize(){
+  DPR = Math.min(window.devicePixelRatio||1, 2);
+  W = window.innerWidth; H = window.innerHeight;
+  cv.width = W*DPR; cv.height = H*DPR;
+  cv.style.width = W+'px'; cv.style.height = H+'px';
+  ctx.setTransform(DPR,0,0,DPR,0,0);
+}
+window.addEventListener('resize', resize); resize();
+
+// ====== الأصوات (Web Audio — بدون ملفات) ======
+let AC=null;
+function initAudio(){
+  if(AC) return;
+  try{ AC=new (window.AudioContext||window.webkitAudioContext)(); }catch(e){}
+}
+// نغمة بسيطة
+function tone(freq, dur, type='square', vol=0.2, slideTo=null, delay=0){
+  if(!AC) return;
+  const t0=AC.currentTime+delay;
+  const o=AC.createOscillator(), g=AC.createGain();
+  o.type=type; o.frequency.setValueAtTime(freq,t0);
+  if(slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, t0+dur);
+  g.gain.setValueAtTime(vol,t0);
+  g.gain.exponentialRampToValueAtTime(0.0001, t0+dur);
+  o.connect(g); g.connect(AC.destination);
+  o.start(t0); o.stop(t0+dur+0.02);
+}
+function vp(){ return (typeof chosen!=='undefined' && chosen.voice)?chosen.voice:1; }
+function sfxAttack(){ const v=vp(); tone(520*v,0.09,'square',0.15,820*v); }
+function sfxKill(){ // صوت "بوينق" مضحك + صيحة الشخصية
+  const v=vp();
+  tone(700*v,0.12,'sine',0.25,180*v);
+  tone(300*v,0.18,'triangle',0.2,90*v,0.05);
+  tone(900*v,0.1,'square',0.15,1300*v,0.13); // "ييه!" مرحة
+}
+function sfxHurt(){ // صيحة "آخ!" بنبرة الشخصية
+  const v=vp();
+  tone(300*v,0.18,'sawtooth',0.22,140*v);
+  tone(220*v,0.22,'triangle',0.18,90*v,0.08);
+}
+function sfxLevel(){ // لحن صعود
+  [523,659,784,1046].forEach((f,i)=>tone(f,0.14,'square',0.2,null,i*0.1));
+}
+function sfxStart(){ [392,523,659].forEach((f,i)=>tone(f,0.12,'triangle',0.2,null,i*0.08)); }
+function sfxOver(){ [400,300,200].forEach((f,i)=>tone(f,0.2,'sawtooth',0.2,null,i*0.14)); }
+
+// ====== موسيقى خلفية مرحة (حلقة) ======
+let musicTimer=null;
+// لحن بسيط مبهج + نغمات باس
+const MELODY=[523,659,784,659,587,784,880,784, 523,659,784,1046,880,784,659,587];
+const BASS  =[131,131,165,165,196,196,165,131, 131,131,165,165,196,131,131,131];
+let mStep=0;
+function musicTick(){
+  if(!AC) return;
+  const f=MELODY[mStep%MELODY.length];
+  const b=BASS[mStep%BASS.length];
+  tone(f,0.22,'triangle',0.08,null,0);   // اللحن (خافت)
+  tone(b,0.28,'sine',0.07,null,0);        // الباس
+  mStep++;
+}
+function startMusic(){
+  if(!AC || musicTimer) return;
+  mStep=0;
+  musicTick();
+  musicTimer=setInterval(musicTick, 260); // إيقاع مرح
+}
+function stopMusic(){ if(musicTimer){ clearInterval(musicTimer); musicTimer=null; } }
+
+// ====== الشخصيات ======
+const CHARACTERS = [
+  // عبدالله: الولد الشقي — صغير، سريع، شعر منكوش، ضحكة شيطانية، ولاصقة على وجهه
+  { id:'abdullah', name:'عبدالله', desc:'الشقي ⚡ سريع جداً', skin:'#f1c27d', hair:'#2b1b0e', shirt:'#ff3b30',
+    type:'boy', speed:1.35, reach:1.0, lives:3, scale:0.92, voice:0.85 },
+  // رؤى: البنت المؤدبة — هادئة، شعر مرتب بفيونكة، ابتسامة لطيفة، قلب إضافي
+  { id:'ru2a',     name:'رؤى',    desc:'المؤدبة 💖 قلب إضافي', skin:'#f3cfa0', hair:'#3a1f0a', shirt:'#ff9ecb',
+    type:'polite', speed:1.0, reach:1.0, lives:4, scale:1.0, voice:1.25 },
+  // صبا: المراهقة — أطول، شعر طويل أنيق، سماعات، ضربة أقوى ومدى أطول
+  { id:'saba',     name:'صبا',    desc:'المراهقة 🎧 ضربة أقوى', skin:'#e8b98a', hair:'#1a0f06', shirt:'#9b5de5',
+    type:'teen', speed:1.05, reach:1.35, lives:3, scale:1.12, voice:1.05 },
+];
+
+// أداة تفتيح/تغميق لون hex
+function shade(hex, amt){
+  let n=parseInt(hex.slice(1),16);
+  let r=(n>>16)&255, g=(n>>8)&255, b=n&255;
+  r=Math.max(0,Math.min(255,r+amt)); g=Math.max(0,Math.min(255,g+amt)); b=Math.max(0,Math.min(255,b+amt));
+  return 'rgb('+r+','+g+','+b+')';
+}
+
+// رسم شخصية — أسلوب احترافي (تدرّجات، حدود ناعمة، تفاصيل)
+function drawHero(c, x, y, r, ch, t){
+  r *= (ch.scale||1);
+  const OL='#3a2417'; // لون الحدود الدافئ
+  const bobSpeed = ch.type==='boy' ? 90 : 180;
+  const bob = Math.sin(t/bobSpeed)*r*(ch.type==='boy'?0.12:0.06);
+  y += bob;
+  c.save();
+  c.lineJoin='round'; c.lineCap='round';
+
+  // ===== ظل ناعم =====
+  const sh=c.createRadialGradient(x,y+r*1.18,0,x,y+r*1.18,r*0.8);
+  sh.addColorStop(0,'rgba(0,0,0,.28)'); sh.addColorStop(1,'rgba(0,0,0,0)');
+  c.fillStyle=sh; c.beginPath(); c.ellipse(x,y+r*1.18,r*0.75,r*0.24,0,0,7); c.fill();
+
+  // ===== أرجل صغيرة =====
+  c.fillStyle=shade(ch.shirt,-50);
+  roundRect(c,x-r*0.34,y+r*0.85,r*0.26,r*0.4,r*0.12); c.fill();
+  roundRect(c,x+r*0.08,y+r*0.85,r*0.26,r*0.4,r*0.12); c.fill();
+  c.fillStyle='#5a4434';
+  roundRect(c,x-r*0.4,y+r*1.18,r*0.34,r*0.18,r*0.08); c.fill();
+  roundRect(c,x+r*0.06,y+r*1.18,r*0.34,r*0.18,r*0.08); c.fill();
+
+  // ===== الجسم (قميص بتدرّج) =====
+  const bg=c.createLinearGradient(0,y,0,y+r*1.1);
+  bg.addColorStop(0,shade(ch.shirt,35)); bg.addColorStop(1,shade(ch.shirt,-20));
+  c.fillStyle=bg; c.strokeStyle=OL; c.lineWidth=r*0.06;
+  roundRect(c, x-r*0.58, y, r*1.16, r*1.0, r*0.32); c.fill(); c.stroke();
+  // ياقة
+  c.fillStyle=shade(ch.shirt,-35);
+  c.beginPath(); c.moveTo(x-r*0.28,y+r*0.02); c.quadraticCurveTo(x,y+r*0.3,x+r*0.28,y+r*0.02);
+  c.lineTo(x+r*0.28,y+r*0.16); c.quadraticCurveTo(x,y+r*0.42,x-r*0.28,y+r*0.16); c.fill();
+
+  // ===== الأذرع =====
+  c.fillStyle=bg; c.strokeStyle=OL; c.lineWidth=r*0.05;
+  roundRect(c,x-r*0.74,y+r*0.12,r*0.22,r*0.55,r*0.11); c.fill(); c.stroke();
+  roundRect(c,x+r*0.52,y+r*0.12,r*0.22,r*0.55,r*0.11); c.fill(); c.stroke();
+  c.fillStyle=shade(ch.skin,0);
+  c.beginPath(); c.arc(x-r*0.63,y+r*0.72,r*0.15,0,7); c.fill();
+  c.beginPath(); c.arc(x+r*0.63,y+r*0.72,r*0.15,0,7); c.fill();
+
+  // ===== الرأس (بشرة بتدرّج كروي) =====
+  const headY=y-r*0.38;
+  const hg=c.createRadialGradient(x-r*0.18,headY-r*0.18,r*0.1,x,headY,r*0.7);
+  hg.addColorStop(0,shade(ch.skin,28)); hg.addColorStop(1,shade(ch.skin,-12));
+  c.fillStyle=hg; c.strokeStyle=OL; c.lineWidth=r*0.06;
+  c.beginPath(); c.arc(x,headY,r*0.62,0,7); c.fill(); c.stroke();
+  // أذنان
+  c.fillStyle=shade(ch.skin,-5);
+  c.beginPath(); c.arc(x-r*0.6,headY+r*0.05,r*0.13,0,7); c.fill(); c.stroke();
+  c.beginPath(); c.arc(x+r*0.6,headY+r*0.05,r*0.13,0,7); c.fill(); c.stroke();
+
+  // ===== الشعر (بتدرّج) =====
+  const hairG=c.createLinearGradient(0,headY-r,0,headY+r*0.4);
+  hairG.addColorStop(0,shade(ch.hair,45)); hairG.addColorStop(1,ch.hair);
+  c.fillStyle=hairG; c.strokeStyle=OL; c.lineWidth=r*0.05;
+  if(ch.type==='boy'){
+    c.beginPath();
+    c.moveTo(x-r*0.6,headY-r*0.05);
+    c.quadraticCurveTo(x-r*0.7,headY-r*0.7,x-r*0.2,headY-r*0.78);
+    // زوائد منكوشة
+    c.lineTo(x-r*0.28,headY-r*1.05); c.lineTo(x-r*0.05,headY-r*0.8);
+    c.lineTo(x+r*0.05,headY-r*1.12); c.lineTo(x+r*0.22,headY-r*0.82);
+    c.lineTo(x+r*0.32,headY-r*1.0); c.lineTo(x+r*0.4,headY-r*0.74);
+    c.quadraticCurveTo(x+r*0.72,headY-r*0.6,x+r*0.6,headY-r*0.02);
+    c.quadraticCurveTo(x,headY-r*0.5,x-r*0.6,headY-r*0.05);
+    c.fill(); c.stroke();
+  } else if(ch.type==='teen'){
+    // خصلات طويلة خلف الجسم
+    c.beginPath();
+    c.moveTo(x-r*0.62,headY); c.quadraticCurveTo(x-r*1.02,y+r*0.5,x-r*0.55,y+r*1.25);
+    c.quadraticCurveTo(x-r*0.28,y+r*0.5,x-r*0.4,headY+r*0.2); c.fill(); c.stroke();
+    c.beginPath();
+    c.moveTo(x+r*0.62,headY); c.quadraticCurveTo(x+r*1.02,y+r*0.5,x+r*0.55,y+r*1.25);
+    c.quadraticCurveTo(x+r*0.28,y+r*0.5,x+r*0.4,headY+r*0.2); c.fill(); c.stroke();
+    // أعلى الرأس متموّج
+    c.beginPath();
+    c.moveTo(x-r*0.66,headY+r*0.1);
+    c.quadraticCurveTo(x-r*0.78,headY-r*0.85,x,headY-r*0.82);
+    c.quadraticCurveTo(x+r*0.78,headY-r*0.85,x+r*0.66,headY+r*0.1);
+    c.quadraticCurveTo(x+r*0.4,headY-r*0.3,x,headY-r*0.35);
+    c.quadraticCurveTo(x-r*0.4,headY-r*0.3,x-r*0.66,headY+r*0.1);
+    c.fill(); c.stroke();
+  } else {
+    // بوب مرتب قصير
+    c.beginPath();
+    c.moveTo(x-r*0.66,headY+r*0.35);
+    c.quadraticCurveTo(x-r*0.78,headY-r*0.8,x,headY-r*0.8);
+    c.quadraticCurveTo(x+r*0.78,headY-r*0.8,x+r*0.66,headY+r*0.35);
+    c.quadraticCurveTo(x+r*0.5,headY-r*0.05,x+r*0.3,headY-r*0.2);
+    c.quadraticCurveTo(x,headY-r*0.45,x-r*0.3,headY-r*0.2);
+    c.quadraticCurveTo(x-r*0.5,headY-r*0.05,x-r*0.66,headY+r*0.35);
+    c.fill(); c.stroke();
+  }
+  // لمعة شعر
+  c.fillStyle='rgba(255,255,255,.28)';
+  c.beginPath(); c.ellipse(x-r*0.2,headY-r*0.55,r*0.18,r*0.08,-0.4,0,7); c.fill();
+
+  // ===== الحواجب =====
+  c.strokeStyle=shade(ch.hair,10); c.lineWidth=r*0.07;
+  if(ch.type==='boy'){ // حواجب شقية مائلة
+    c.beginPath(); c.moveTo(x-r*0.34,headY-r*0.18); c.lineTo(x-r*0.08,headY-r*0.1); c.stroke();
+    c.beginPath(); c.moveTo(x+r*0.34,headY-r*0.18); c.lineTo(x+r*0.08,headY-r*0.1); c.stroke();
+  } else {
+    c.beginPath(); c.arc(x-r*0.2,headY-r*0.12,r*0.12,1.15*Math.PI,1.85*Math.PI); c.stroke();
+    c.beginPath(); c.arc(x+r*0.2,headY-r*0.12,r*0.12,1.15*Math.PI,1.85*Math.PI); c.stroke();
+  }
+
+  // ===== العيون الكبيرة الجذابة =====
+  function eye(ex){
+    c.fillStyle='#fff'; c.strokeStyle=OL; c.lineWidth=r*0.03;
+    c.beginPath(); c.ellipse(x+ex,headY+r*0.05,r*0.15,r*0.18,0,0,7); c.fill(); c.stroke();
+    c.fillStyle='#5a3a22'; c.beginPath(); c.arc(x+ex,headY+r*0.08,r*0.1,0,7); c.fill(); // قزحية
+    c.fillStyle='#1a1a1a'; c.beginPath(); c.arc(x+ex,headY+r*0.08,r*0.055,0,7); c.fill(); // بؤبؤ
+    c.fillStyle='#fff'; c.beginPath(); c.arc(x+ex-r*0.04,headY+r*0.03,r*0.035,0,7); c.fill(); // لمعة
+  }
+  eye(-r*0.22); eye(r*0.22);
+
+  // ===== الخدود الوردية =====
+  c.fillStyle='rgba(255,120,150,.45)';
+  c.beginPath(); c.arc(x-r*0.36,headY+r*0.2,r*0.11,0,7); c.fill();
+  c.beginPath(); c.arc(x+r*0.36,headY+r*0.2,r*0.11,0,7); c.fill();
+
+  // ===== الفم (بدون لسان) =====
+  c.strokeStyle=OL; c.lineWidth=r*0.06; c.fillStyle='#fff';
+  if(ch.type==='boy'){
+    // ابتسامة عريضة مفتوحة بأسنان
+    c.beginPath(); c.moveTo(x-r*0.24,headY+r*0.32);
+    c.quadraticCurveTo(x,headY+r*0.62,x+r*0.24,headY+r*0.32);
+    c.quadraticCurveTo(x,headY+r*0.44,x-r*0.24,headY+r*0.32);
+    c.closePath(); c.fillStyle='#7a2230'; c.fill();
+    c.fillStyle='#fff';
+    roundRect(c,x-r*0.2,headY+r*0.33,r*0.4,r*0.08,r*0.03); c.fill();
+    c.strokeStyle=OL; c.lineWidth=r*0.04;
+    c.beginPath(); c.moveTo(x-r*0.24,headY+r*0.32);
+    c.quadraticCurveTo(x,headY+r*0.62,x+r*0.24,headY+r*0.32); c.stroke();
+  } else {
+    // ابتسامة لطيفة هادئة
+    c.beginPath(); c.arc(x,headY+r*0.24,r*0.2,0.18*Math.PI,0.82*Math.PI); c.stroke();
+  }
+
+  // ===== لمسات مميزة =====
+  if(ch.type==='boy'){
+    // لاصقة على الخد
+    c.save(); c.translate(x+r*0.4,headY+r*0.05); c.rotate(0.5);
+    c.fillStyle='#ffcf87'; c.strokeStyle='#caa14a'; c.lineWidth=r*0.02;
+    roundRect(c,-r*0.16,-r*0.06,r*0.32,r*0.12,r*0.04); c.fill(); c.stroke();
+    c.beginPath(); c.moveTo(-r*0.16,0); c.lineTo(r*0.16,0); c.stroke();
+    c.restore();
+  } else if(ch.type==='teen'){
+    // سماعات أنيقة
+    c.strokeStyle='#2b2b2b'; c.lineWidth=r*0.09;
+    c.beginPath(); c.arc(x,headY-r*0.05,r*0.8,Math.PI*1.12,Math.PI*1.88); c.stroke();
+    const eg=c.createLinearGradient(0,headY-r,0,headY);
+    eg.addColorStop(0,'#ff8fc7'); eg.addColorStop(1,'#ff4d8d');
+    c.fillStyle=eg; c.strokeStyle='#2b2b2b'; c.lineWidth=r*0.04;
+    roundRect(c,x-r*0.78,headY-r*0.12,r*0.2,r*0.32,r*0.08); c.fill(); c.stroke();
+    roundRect(c,x+r*0.58,headY-r*0.12,r*0.2,r*0.32,r*0.08); c.fill(); c.stroke();
+  } else {
+    // فيونكة لامعة
+    const bw=c.createLinearGradient(0,headY-r,0,headY-r*0.6);
+    bw.addColorStop(0,'#ff79b0'); bw.addColorStop(1,'#e8367f');
+    c.fillStyle=bw; c.strokeStyle=OL; c.lineWidth=r*0.04;
+    c.beginPath(); c.moveTo(x-r*0.04,headY-r*0.5); c.lineTo(x-r*0.42,headY-r*0.66); c.lineTo(x-r*0.42,headY-r*0.32); c.closePath(); c.fill(); c.stroke();
+    c.beginPath(); c.moveTo(x+r*0.04,headY-r*0.5); c.lineTo(x+r*0.42,headY-r*0.66); c.lineTo(x+r*0.42,headY-r*0.32); c.closePath(); c.fill(); c.stroke();
+    c.fillStyle='#ffd6e8'; c.beginPath(); c.arc(x,headY-r*0.49,r*0.09,0,7); c.fill(); c.strokeStyle=OL; c.stroke();
+  }
+  c.restore();
+}
+
+function roundRect(c,x,y,w,h,r){
+  c.beginPath();
+  c.moveTo(x+r,y); c.arcTo(x+w,y,x+w,y+h,r); c.arcTo(x+w,y+h,x,y+h,r);
+  c.arcTo(x,y+h,x,y,r); c.arcTo(x,y,x+w,y,r); c.closePath();
+}
+
+// ====== حالة اللعبة ======
+let game = null;
+let chosen = CHARACTERS[0];
+
+function newGame(){
+  return {
+    hero:{ x:W/2, y:H/2, r:Math.min(W,H)*0.05, dir:1, atkT:0 },
+    vx:0, vy:0,
+    monsters:[], particles:[], pops:[],
+    score:0, lives:chosen.lives||3, level:1, killsThisLevel:0, killsNeeded:6,
+    t:0, spawnT:0, invuln:0, running:true,
+  };
+}
+
+// ====== الوحوش ======
+const MONSTER_COLORS = ['#ff6b6b','#ffa94d','#9775fa','#5c7cfa','#22b8cf','#94d82d'];
+const SILLY = ['بوب!','بنق!','يا حظي!','آخ!','وداعاً!','هييه!','بوينق!','طخ!','بطيخة!'];
+
+function spawnMonster(g){
+  const edge = Math.floor(Math.random()*4);
+  const m = Math.min(W,H)*0.045;
+  let x,y;
+  if(edge===0){x=Math.random()*W;y=-m;}
+  else if(edge===1){x=W+m;y=Math.random()*H;}
+  else if(edge===2){x=Math.random()*W;y=H+m;}
+  else {x=-m;y=Math.random()*H;}
+  g.monsters.push({
+    x,y, r:m*(0.8+Math.random()*0.5),
+    color:MONSTER_COLORS[Math.floor(Math.random()*MONSTER_COLORS.length)],
+    speed:(0.6+g.level*0.12+Math.random()*0.4),
+    wob:Math.random()*7, eyes:1+Math.floor(Math.random()*3),
+    hp:1+Math.floor(g.level/3),
+  });
+}
+
+function drawMonster(c,m,t){
+  const wob = Math.sin(t/150+m.wob)*m.r*0.12;
+  const cy=m.y+wob;
+  const OL=shade(m.color,-90);
+  c.save(); c.lineJoin='round'; c.lineCap='round';
+  // ظل ناعم
+  const sh=c.createRadialGradient(m.x,m.y+m.r*0.98,0,m.x,m.y+m.r*0.98,m.r*0.85);
+  sh.addColorStop(0,'rgba(0,0,0,.25)'); sh.addColorStop(1,'rgba(0,0,0,0)');
+  c.fillStyle=sh; c.beginPath(); c.ellipse(m.x,m.y+m.r*0.98,m.r*0.8,m.r*0.2,0,0,7); c.fill();
+
+  // أرجل صغيرة
+  c.fillStyle=shade(m.color,-30); c.strokeStyle=OL; c.lineWidth=m.r*0.07;
+  c.beginPath(); c.arc(m.x-m.r*0.42,cy+m.r*0.88,m.r*0.2,0,7); c.fill(); c.stroke();
+  c.beginPath(); c.arc(m.x+m.r*0.42,cy+m.r*0.88,m.r*0.2,0,7); c.fill(); c.stroke();
+
+  // قرون بتدرّج
+  const horn=c.createLinearGradient(0,cy-m.r*1.2,0,cy-m.r*0.6);
+  horn.addColorStop(0,'#fff6e0'); horn.addColorStop(1,'#e0b070');
+  c.fillStyle=horn; c.strokeStyle=OL; c.lineWidth=m.r*0.05;
+  c.beginPath(); c.moveTo(m.x-m.r*0.52,cy-m.r*0.6); c.lineTo(m.x-m.r*0.32,cy-m.r*1.18); c.lineTo(m.x-m.r*0.12,cy-m.r*0.62); c.closePath(); c.fill(); c.stroke();
+  c.beginPath(); c.moveTo(m.x+m.r*0.52,cy-m.r*0.6); c.lineTo(m.x+m.r*0.32,cy-m.r*1.18); c.lineTo(m.x+m.r*0.12,cy-m.r*0.62); c.closePath(); c.fill(); c.stroke();
+
+  // جسم بلوبي بتدرّج كروي
+  const bg=c.createRadialGradient(m.x-m.r*0.3,cy-m.r*0.3,m.r*0.1,m.x,cy,m.r*1.15);
+  bg.addColorStop(0,shade(m.color,40)); bg.addColorStop(1,shade(m.color,-25));
+  c.fillStyle=bg; c.strokeStyle=OL; c.lineWidth=m.r*0.08;
+  c.beginPath(); c.ellipse(m.x,cy,m.r,m.r*1.05,0,0,7); c.fill(); c.stroke();
+  // بطن أفتح
+  c.fillStyle=shade(m.color,55); c.globalAlpha=.5;
+  c.beginPath(); c.ellipse(m.x,cy+m.r*0.3,m.r*0.55,m.r*0.6,0,0,7); c.fill(); c.globalAlpha=1;
+
+  // عيون كبيرة لامعة
+  for(let i=0;i<m.eyes;i++){
+    const ox = m.eyes===1?0:(i-(m.eyes-1)/2)*m.r*0.58;
+    c.fillStyle='#fff'; c.strokeStyle=OL; c.lineWidth=m.r*0.04;
+    c.beginPath(); c.arc(m.x+ox,cy-m.r*0.12,m.r*0.27,0,7); c.fill(); c.stroke();
+    c.fillStyle='#111'; c.beginPath(); c.arc(m.x+ox,cy-m.r*0.08,m.r*0.13,0,7); c.fill();
+    c.fillStyle='#fff'; c.beginPath(); c.arc(m.x+ox-m.r*0.05,cy-m.r*0.14,m.r*0.05,0,7); c.fill();
+  }
+
+  // فم مسنن مبتسم
+  c.fillStyle='#5c1018'; c.strokeStyle=OL; c.lineWidth=m.r*0.05;
+  c.beginPath();
+  c.moveTo(m.x-m.r*0.42,cy+m.r*0.28);
+  c.quadraticCurveTo(m.x,cy+m.r*0.62,m.x+m.r*0.42,cy+m.r*0.28);
+  c.quadraticCurveTo(m.x,cy+m.r*0.4,m.x-m.r*0.42,cy+m.r*0.28);
+  c.closePath(); c.fill(); c.stroke();
+  // أسنان
+  c.fillStyle='#fff';
+  for(let i=0;i<4;i++){
+    const tx=m.x-m.r*0.32+i*m.r*0.21;
+    c.beginPath(); c.moveTo(tx,cy+m.r*0.3); c.lineTo(tx+m.r*0.1,cy+m.r*0.46); c.lineTo(tx+m.r*0.2,cy+m.r*0.3); c.fill();
+  }
+  c.restore();
+}
+
+// انفجار مضحك عند قتل الوحش
+function explode(g,x,y,color){
+  for(let i=0;i<18;i++){
+    const a=Math.random()*7, sp=2+Math.random()*5;
+    g.particles.push({x,y,vx:Math.cos(a)*sp,vy:Math.sin(a)*sp-2,life:40,color:Math.random()<.5?color:'#fff',r:3+Math.random()*6});
+  }
+  g.pops.push({x,y,txt:SILLY[Math.floor(Math.random()*SILLY.length)],life:40});
+}
+
+// ====== الخلفية: طبيعة (مروج، أنهار، جبال) — أسلوب احترافي ======
+function tree(x,y,s){
+  // جذع بتدرّج
+  const tk=ctx.createLinearGradient(x-s*0.2,0,x+s*0.2,0);
+  tk.addColorStop(0,'#7a4a22'); tk.addColorStop(1,'#5a3417');
+  ctx.fillStyle=tk; roundRect(ctx,x-s*0.13,y,s*0.26,s*0.7,s*0.06); ctx.fill();
+  // أوراق ثلاث طبقات
+  const layers=[['#6fc14a',0,-s*0.2,s*0.95],['#5cae3a',-s*0.45,s*0.05,s*0.62],['#5cae3a',s*0.45,s*0.05,s*0.62]];
+  for(const [col,dx,dy,rr] of layers){
+    const lg=ctx.createRadialGradient(x+dx-rr*0.3,y+dy-rr*0.3,rr*0.1,x+dx,y+dy,rr);
+    lg.addColorStop(0,shade(col,30)); lg.addColorStop(1,shade(col,-18));
+    ctx.fillStyle=lg; ctx.beginPath(); ctx.arc(x+dx,y+dy,rr,0,7); ctx.fill();
+  }
+}
+function drawBackground(t){
+  const horizon=H*0.42;
+  // سماء بتدرّج ناعم
+  let sky = ctx.createLinearGradient(0,0,0,horizon);
+  sky.addColorStop(0,'#7ecbf0'); sky.addColorStop(1,'#cdeefb');
+  ctx.fillStyle=sky; ctx.fillRect(0,0,W,horizon+2);
+  // شمس بهالة
+  const sx=W*0.84, sy=H*0.12, sr=Math.min(W,H)*0.07;
+  const glow=ctx.createRadialGradient(sx,sy,sr*0.4,sx,sy,sr*2.6);
+  glow.addColorStop(0,'rgba(255,236,150,.7)'); glow.addColorStop(1,'rgba(255,236,150,0)');
+  ctx.fillStyle=glow; ctx.beginPath(); ctx.arc(sx,sy,sr*2.6,0,7); ctx.fill();
+  const sun=ctx.createRadialGradient(sx-sr*0.3,sy-sr*0.3,sr*0.2,sx,sy,sr);
+  sun.addColorStop(0,'#fff7cf'); sun.addColorStop(1,'#ffd95a');
+  ctx.fillStyle=sun; ctx.beginPath(); ctx.arc(sx,sy,sr,0,7); ctx.fill();
+  // غيوم
+  ctx.fillStyle='rgba(255,255,255,.92)';
+  function cloud(cx,cy,s){ ctx.beginPath(); ctx.arc(cx,cy,s,0,7); ctx.arc(cx+s,cy+s*0.2,s*0.8,0,7); ctx.arc(cx-s,cy+s*0.2,s*0.75,0,7); ctx.arc(cx+s*0.4,cy-s*0.4,s*0.7,0,7); ctx.fill(); }
+  cloud(W*0.2,H*0.1,Math.min(W,H)*0.035); cloud(W*0.55,H*0.16,Math.min(W,H)*0.028);
+  // جبال خلفية (أزرق باهت) + أمامية بقمم ثلجية
+  function ridge(base,h,col){
+    ctx.fillStyle=col; ctx.beginPath(); ctx.moveTo(0,horizon);
+    for(let i=0;i<=4;i++){ const mx=W*(i/4); ctx.lineTo(mx-W*0.12,horizon); ctx.lineTo(mx,horizon-h*(0.7+0.3*((i%2)?1:0.6))); ctx.lineTo(mx+W*0.12,horizon); }
+    ctx.lineTo(W,horizon); ctx.closePath(); ctx.fill();
+  }
+  ridge(horizon,H*0.2,'#9bb0c9');
+  ctx.fillStyle='#7d9170';
+  for(let i=0;i<4;i++){
+    const mx=W*(0.13+i*0.26), mw=W*0.3, mh=H*0.24;
+    const mg=ctx.createLinearGradient(mx,horizon-mh,mx,horizon);
+    mg.addColorStop(0,'#8ea484'); mg.addColorStop(1,'#5e7355');
+    ctx.fillStyle=mg;
+    ctx.beginPath(); ctx.moveTo(mx-mw/2,horizon); ctx.lineTo(mx,horizon-mh); ctx.lineTo(mx+mw/2,horizon); ctx.fill();
+    // قمة ثلجية
+    ctx.fillStyle='#fff';
+    ctx.beginPath(); ctx.moveTo(mx-mw*0.14,horizon-mh*0.66); ctx.lineTo(mx,horizon-mh);
+    ctx.lineTo(mx+mw*0.14,horizon-mh*0.66); ctx.quadraticCurveTo(mx,horizon-mh*0.5,mx-mw*0.14,horizon-mh*0.66); ctx.fill();
+  }
+  // مرج أخضر بتدرّج
+  let gr = ctx.createLinearGradient(0,horizon,0,H);
+  gr.addColorStop(0,'#86cf52'); gr.addColorStop(0.5,'#6ab93f'); gr.addColorStop(1,'#4e9c2e');
+  ctx.fillStyle=gr; ctx.fillRect(0,horizon,W,H-horizon);
+  // تلة ناعمة
+  ctx.fillStyle='rgba(255,255,255,.08)';
+  ctx.beginPath(); ctx.ellipse(W*0.7,H*0.7,W*0.5,H*0.18,0,0,7); ctx.fill();
+  // نهر بتدرّج وحافة
+  ctx.strokeStyle='#3f7d57'; ctx.lineWidth=Math.min(W,H)*0.075; ctx.lineCap='round';
+  ctx.beginPath(); ctx.moveTo(W*0.12,H); ctx.bezierCurveTo(W*0.32,H*0.72,W*0.0,H*0.6,W*0.38,horizon); ctx.stroke();
+  const riv=ctx.createLinearGradient(0,horizon,0,H);
+  riv.addColorStop(0,'#9fe0ff'); riv.addColorStop(1,'#4aa6e0');
+  ctx.strokeStyle=riv; ctx.lineWidth=Math.min(W,H)*0.055;
+  ctx.beginPath(); ctx.moveTo(W*0.12,H); ctx.bezierCurveTo(W*0.32,H*0.72,W*0.0,H*0.6,W*0.38,horizon); ctx.stroke();
+  // لمعان الماء
+  ctx.strokeStyle='rgba(255,255,255,.5)'; ctx.lineWidth=Math.min(W,H)*0.01;
+  ctx.beginPath(); ctx.moveTo(W*0.14,H*0.95); ctx.bezierCurveTo(W*0.3,H*0.72,W*0.04,H*0.6,W*0.36,horizon+5); ctx.stroke();
+  // أشجار بأحجام متدرّجة
+  const ts=Math.min(W,H)*0.07;
+  tree(W*0.12,horizon-ts*0.2,ts*0.8); tree(W*0.9,H*0.55,ts*1.1);
+  tree(W*0.62,horizon+H*0.04,ts*0.9); tree(W*0.78,H*0.78,ts*1.2); tree(W*0.28,H*0.82,ts*1.1);
+  // شجيرات/أزهار صغيرة
+  for(let i=0;i<7;i++){
+    const fx=(i*W*0.14+W*0.07)%W, fy=horizon+ (H-horizon)*(0.25+(i%4)*0.18);
+    ctx.fillStyle=['#ff6b9d','#ffd23f','#fff','#b06bff'][i%4];
+    for(let p=0;p<5;p++){ const a=p/5*7; ctx.beginPath(); ctx.arc(fx+Math.cos(a)*4,fy+Math.sin(a)*4,3,0,7); ctx.fill(); }
+    ctx.fillStyle='#ffd23f'; ctx.beginPath(); ctx.arc(fx,fy,2.5,0,7); ctx.fill();
+  }
+}
+
+// ====== رسائل ======
+const msgEl = document.getElementById('msg');
+let msgT=0;
+function flash(txt){ msgEl.textContent=txt; msgEl.style.opacity=1; msgT=80; }
+
+// ====== التحكم باللمس ======
+const joy = document.getElementById('joy');
+const stick = document.getElementById('stick');
+let joyId=null, joyCx=0, joyCy=0, joyR=0;
+
+joy.addEventListener('touchstart', e=>{
+  const t=e.changedTouches[0]; joyId=t.identifier;
+  const rect=joy.getBoundingClientRect();
+  joyCx=rect.left+rect.width/2; joyCy=rect.top+rect.height/2; joyR=rect.width/2;
+  moveStick(t.clientX,t.clientY); e.preventDefault();
+},{passive:false});
+window.addEventListener('touchmove', e=>{
+  for(const t of e.changedTouches){ if(t.identifier===joyId){ moveStick(t.clientX,t.clientY); e.preventDefault(); } }
+},{passive:false});
+window.addEventListener('touchend', e=>{
+  for(const t of e.changedTouches){ if(t.identifier===joyId){ joyId=null; resetStick(); } }
+});
+function moveStick(x,y){
+  let dx=x-joyCx, dy=y-joyCy; const d=Math.hypot(dx,dy);
+  const max=joyR*0.6;
+  if(d>max){ dx=dx/d*max; dy=dy/d*max; }
+  stick.style.left=(29+dx/joy.getBoundingClientRect().width*100)+'%';
+  stick.style.top=(29+dy/joy.getBoundingClientRect().height*100)+'%';
+  if(game){ game.vx=dx/max; game.vy=dy/max; if(Math.abs(dx)>3) game.hero.dir=dx>0?1:-1; }
+}
+function resetStick(){ stick.style.left='29%'; stick.style.top='29%'; if(game){game.vx=0;game.vy=0;} }
+
+// زر الهجوم
+const atkBtn=document.getElementById('attackBtn');
+atkBtn.addEventListener('touchstart', e=>{ doAttack(); e.preventDefault(); },{passive:false});
+atkBtn.addEventListener('mousedown', e=>{ doAttack(); });
+
+function doAttack(){
+  if(!game||!game.running) return;
+  sfxAttack();
+  game.hero.atkT=18;
+  const h=game.hero, reach=h.r*2.6*(chosen.reach||1);
+  for(let i=game.monsters.length-1;i>=0;i--){
+    const m=game.monsters[i];
+    if(Math.hypot(m.x-h.x,m.y-h.y) < reach+m.r){
+      m.hp--;
+      if(m.hp<=0){
+        explode(game,m.x,m.y,m.color);
+        sfxKill();
+        game.monsters.splice(i,1);
+        game.score+=10; game.killsThisLevel++;
+      } else {
+        // ركلة الوحش بعيداً
+        const a=Math.atan2(m.y-h.y,m.x-h.x);
+        m.x+=Math.cos(a)*30; m.y+=Math.sin(a)*30;
+      }
+    }
+  }
+}
+// لوحة المفاتيح (للتجربة على الكمبيوتر)
+const keys={};
+window.addEventListener('keydown',e=>{ keys[e.key]=true; if(e.key===' '){doAttack();e.preventDefault();} });
+window.addEventListener('keyup',e=>{ keys[e.key]=false; });
+
+// ====== الحلقة الرئيسية ======
+const hud=document.getElementById('hud');
+function update(g){
+  g.t++;
+  // حركة لوحة المفاتيح
+  let kx=0,ky=0;
+  if(keys['ArrowLeft']||keys['a'])kx-=1; if(keys['ArrowRight']||keys['d'])kx+=1;
+  if(keys['ArrowUp']||keys['w'])ky-=1; if(keys['ArrowDown']||keys['s'])ky+=1;
+  if(kx||ky){ g.vx=kx; g.vy=ky; if(kx) g.hero.dir=kx>0?1:-1; }
+  // تحريك البطل (السرعة حسب الشخصية)
+  const spd=Math.min(W,H)*0.012*(chosen.speed||1);
+  let mvx=g.vx, mvy=g.vy; const ml=Math.hypot(mvx,mvy);
+  if(ml>1){ mvx/=ml; mvy/=ml; }
+  g.hero.x+=mvx*spd; g.hero.y+=mvy*spd;
+  const r=g.hero.r;
+  g.hero.x=Math.max(r,Math.min(W-r,g.hero.x));
+  g.hero.y=Math.max(H*0.4,Math.min(H-r,g.hero.y));
+  if(g.hero.atkT>0)g.hero.atkT--;
+  if(g.invuln>0)g.invuln--;
+
+  // ظهور الوحوش
+  g.spawnT--;
+  const interval=Math.max(35, 95-g.level*6);
+  if(g.spawnT<=0 && g.monsters.length<5+g.level){ spawnMonster(g); g.spawnT=interval; }
+
+  // تحريك الوحوش نحو البطل
+  for(const m of g.monsters){
+    const a=Math.atan2(g.hero.y-m.y, g.hero.x-m.x);
+    m.x+=Math.cos(a)*m.speed; m.y+=Math.sin(a)*m.speed;
+    // اصطدام بالبطل
+    if(g.invuln<=0 && Math.hypot(m.x-g.hero.x,m.y-g.hero.y) < r+m.r*0.7){
+      g.lives--; g.invuln=80; flash('آخ! 💥'); sfxHurt();
+      // ادفع الوحوش بعيداً
+      const aa=Math.atan2(m.y-g.hero.y,m.x-g.hero.x);
+      m.x+=Math.cos(aa)*60; m.y+=Math.sin(aa)*60;
+      if(g.lives<=0){ gameOver(false); return; }
+    }
+  }
+
+  // جسيمات
+  for(let i=g.particles.length-1;i>=0;i--){
+    const p=g.particles[i]; p.x+=p.vx; p.y+=p.vy; p.vy+=0.25; p.life--;
+    if(p.life<=0)g.particles.splice(i,1);
+  }
+  for(let i=g.pops.length-1;i>=0;i--){ g.pops[i].y-=1; g.pops[i].life--; if(g.pops[i].life<=0)g.pops.splice(i,1); }
+
+  // ترقية المرحلة
+  if(g.killsThisLevel>=g.killsNeeded){
+    g.level++; g.killsThisLevel=0; g.killsNeeded+=4; g.lives=Math.min(5,g.lives+1);
+    flash('🎉 المرحلة '+g.level+'!'); sfxLevel();
+  }
+
+  // HUD
+  document.getElementById('hearts').textContent='❤️'.repeat(g.lives);
+  document.getElementById('scoreTxt').textContent='النقاط: '+g.score;
+  document.getElementById('levelTxt').textContent='المرحلة '+g.level;
+}
+
+function render(g){
+  drawBackground(g.t);
+  // وحوش
+  for(const m of g.monsters) drawMonster(ctx,m,g.t);
+  // جسيمات
+  for(const p of g.particles){ ctx.globalAlpha=Math.max(0,p.life/40); ctx.fillStyle=p.color; ctx.beginPath(); ctx.arc(p.x,p.y,p.r,0,7); ctx.fill(); }
+  ctx.globalAlpha=1;
+  // البطل (يرمش عند الإصابة)
+  if(!(g.invuln>0 && Math.floor(g.t/5)%2)){
+    drawHero(ctx, g.hero.x, g.hero.y, g.hero.r, chosen, g.t);
+    // سلاح / موجة الهجوم
+    if(g.hero.atkT>0){
+      ctx.save(); ctx.globalAlpha=g.hero.atkT/18;
+      ctx.strokeStyle='#fff'; ctx.lineWidth=6;
+      ctx.beginPath(); ctx.arc(g.hero.x,g.hero.y,g.hero.r*2.6*(chosen.reach||1)*(1-g.hero.atkT/22),0,7); ctx.stroke();
+      ctx.restore();
+    }
+  }
+  // نصوص مضحكة
+  ctx.textAlign='center'; ctx.font='bold '+Math.min(W,H)*0.05+'px sans-serif';
+  for(const pop of g.pops){ ctx.globalAlpha=Math.max(0,pop.life/40); ctx.fillStyle='#fff'; ctx.strokeStyle='#222'; ctx.lineWidth=4; ctx.strokeText(pop.txt,pop.x,pop.y); ctx.fillText(pop.txt,pop.x,pop.y); }
+  ctx.globalAlpha=1;
+}
+
+let raf;
+function loop(){
+  if(game && game.running){ update(game); if(game) render(game); }
+  if(msgT>0){ msgT--; if(msgT===0)msgEl.style.opacity=0; }
+  raf=requestAnimationFrame(loop);
+}
+
+// ====== شاشات ======
+function buildCharPicker(){
+  const wrap=document.getElementById('charPick'); wrap.innerHTML='';
+  CHARACTERS.forEach((ch,idx)=>{
+    const btn=document.createElement('button'); btn.className='charBtn';
+    const cc=document.createElement('canvas'); const s=Math.min(window.innerWidth*0.22,120);
+    cc.width=s; cc.height=s; const c=cc.getContext('2d');
+    drawHero(c, s/2, s*0.45, s*0.28, ch, 0);
+    btn.appendChild(cc);
+    const sp=document.createElement('span'); sp.textContent=ch.name; btn.appendChild(sp);
+    const ds=document.createElement('small'); ds.textContent=ch.desc; ds.style.display='block'; ds.style.color='#3a6b22'; ds.style.fontSize='3vw'; ds.style.marginTop='0.6vh'; btn.appendChild(ds);
+    btn.onclick=()=>{ chosen=ch; document.querySelectorAll('.charBtn').forEach(b=>b.style.outline=''); btn.style.outline='5px solid #ff7b54'; };
+    if(idx===0) btn.style.outline='5px solid #ff7b54';
+    wrap.appendChild(btn);
+  });
+}
+buildCharPicker();
+
+function startPlay(){
+  document.getElementById('startScreen').classList.add('hidden');
+  document.getElementById('overScreen').classList.add('hidden');
+  hud.classList.remove('hidden'); joy.classList.remove('hidden'); atkBtn.classList.remove('hidden');
+  game=newGame(); flash('اقتل الوحوش! ⚔️'); sfxStart();
+  setTimeout(startMusic, 400);
+}
+function gameOver(win){
+  game.running=false; stopMusic(); sfxOver();
+  hud.classList.add('hidden'); joy.classList.add('hidden'); atkBtn.classList.add('hidden');
+  document.getElementById('overTitle').textContent= win?'🏆 رائع!':'انتهت اللعبة!';
+  document.getElementById('overScore').textContent='قتلت الوحوش وجمعت '+game.score+' نقطة! (المرحلة '+game.level+')';
+  document.getElementById('overScreen').classList.remove('hidden');
+}
+
+// تفعيل الصوت عند أول لمسة (مطلوب في آيباد/سفاري)
+function unlockAudio(){ initAudio(); if(AC && AC.state==='suspended') AC.resume(); }
+window.addEventListener('touchstart', unlockAudio, {once:false});
+window.addEventListener('mousedown', unlockAudio, {once:false});
+
+document.getElementById('startBtn').onclick=()=>{ unlockAudio(); startPlay(); };
+document.getElementById('againBtn').onclick=()=>{ buildCharPicker(); document.getElementById('startScreen').classList.remove('hidden'); document.getElementById('overScreen').classList.add('hidden'); };
+
+loop();
+</script>
+</body>
+</html>
